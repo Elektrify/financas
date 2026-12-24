@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- só roda código dos arquivos do app, e nada é enviado para fora -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#8fd8ff">
+<title>Finanças</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script src="tema.js"></script>
+</head>
+<body>
+<div class="fundo" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<!-- Ícones brilhantes (estilo Frutiger Aero). Use: <svg class="ic"><use href="#i-nome"/></svg> -->
+<svg class="sprite" aria-hidden="true">
+  <defs>
+    <linearGradient id="gAzul" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9be6ff"/><stop offset=".5" stop-color="#22a8ec"/><stop offset="1" stop-color="#0a69b3"/>
+    </linearGradient>
+    <linearGradient id="gVerde" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c9f78f"/><stop offset=".5" stop-color="#52c43c"/><stop offset="1" stop-color="#1d8326"/>
+    </linearGradient>
+    <linearGradient id="gOuro" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff0a8"/><stop offset=".5" stop-color="#f7b916"/><stop offset="1" stop-color="#c47f00"/>
+    </linearGradient>
+    <linearGradient id="gPapel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d6ecf8"/>
+    </linearGradient>
+    <linearGradient id="gPrata" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e9f6ff"/><stop offset=".5" stop-color="#8fb9d6"/><stop offset="1" stop-color="#4d7fa3"/>
+    </linearGradient>
+    <linearGradient id="gBrilho" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Lançar: bolha verde com + -->
+  <symbol id="i-mais" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="13.5" fill="url(#gVerde)" stroke="#1a6e22" stroke-width="1"/>
+    <path d="M16 9.5v13M9.5 16h13" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>
+    <ellipse cx="16" cy="9.5" rx="9.5" ry="5.5" fill="url(#gBrilho)"/>
+  </symbol>
+
+  <!-- Vence logo: calendário -->
+  <symbol id="i-calendario" viewBox="0 0 32 32">
+    <rect x="4" y="6" width="24" height="22" rx="4" fill="url(#gPapel)" stroke="#2a7fb8" stroke-width="1"/>
+    <path d="M4 10a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4v4H4z" fill="url(#gAzul)" stroke="#2a7fb8" stroke-width="1"/>
+    <rect x="9" y="3" width="3" height="6.5" rx="1.5" fill="url(#gPrata)"/>
+    <rect x="20" y="3" width="3" height="6.5" rx="1.5" fill="url(#gPrata)"/>
+    <g fill="#4fb3e8"><rect x="8" y="17" width="4" height="3.5" rx="1"/><rect x="14" y="17" width="4" height="3.5" rx="1"/>
+    <rect x="20" y="17" width="4" height="3.5" rx="1"/><rect x="8" y="22.5" width="4" height="3.5" rx="1"/>
+    <rect x="14" y="22.5" width="4" height="3.5" rx="1" fill="#52c43c"/></g>
+    <path d="M5.5 10a3 3 0 0 1 3-3h15a3 3 0 0 1 3 3v1h-21z" fill="url(#gBrilho)"/>
+  </symbol>
+
+  <!-- Resumo: barrinhas de vidro -->
+  <symbol id="i-resumo" viewBox="0 0 32 32">
+    <rect x="4.5" y="15" width="6.5" height="13" rx="2" fill="url(#gAzul)" stroke="#0a5f9c" stroke-width=".8"/>
+    <rect x="12.75" y="7" width="6.5" height="21" rx="2" fill="url(#gVerde)" stroke="#1a6e22" stroke-width=".8"/>
+    <rect x="21" y="11" width="6.5" height="17" rx="2" fill="url(#gOuro)" stroke="#a86b00" stroke-width=".8"/>
+    <rect x="5.5" y="16" width="2.2" height="9" rx="1.1" fill="#fff" opacity=".6"/>
+    <rect x="13.75" y="8" width="2.2" height="16" rx="1.1" fill="#fff" opacity=".6"/>
+    <rect x="22" y="12" width="2.2" height="12" rx="1.1" fill="#fff" opacity=".6"/>
+  </symbol>
+
+  <!-- Compras: notinha -->
+  <symbol id="i-nota" viewBox="0 0 32 32">
+    <path d="M7 3.5h18v25l-3-2-3 2-3-2-3 2-3-2-3 2z" fill="url(#gPapel)" stroke="#2a7fb8" stroke-width="1" stroke-linejoin="round"/>
+    <g stroke="#4fb3e8" stroke-width="2" stroke-linecap="round"><path d="M11 10h10M11 14.5h10M11 19h6"/></g>
+    <circle cx="21" cy="19" r="2.2" fill="url(#gVerde)"/>
+    <path d="M8.5 5h15v4c-5 1.5-10 1.5-15 0z" fill="url(#gBrilho)"/>
+  </symbol>
+
+  <!-- Ajustes: engrenagem prateada -->
+  <symbol id="i-engrenagem" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="11" fill="none" stroke="url(#gPrata)" stroke-width="5" stroke-dasharray="4.32 4.32"/>
+    <circle cx="16" cy="16" r="9.5" fill="url(#gPrata)" stroke="#3f6f92" stroke-width=".8"/>
+    <circle cx="16" cy="16" r="3.8" fill="url(#gAzul)" stroke="#3f6f92" stroke-width=".8"/>
+    <ellipse cx="16" cy="11.5" rx="6.5" ry="3.5" fill="url(#gBrilho)"/>
+  </symbol>
+
+  <!-- Salário: nota verde com moeda dourada -->
+  <symbol id="i-salario" viewBox="0 0 32 32">
+    <rect x="3" y="8" width="26" height="16" rx="3.5" fill="url(#gVerde)" stroke="#1a6e22" stroke-width="1"/>
+    <rect x="6" y="11" width="20" height="10" rx="2" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.2"/>
+    <circle cx="16" cy="16" r="5" fill="url(#gOuro)" stroke="#a86b00" stroke-width=".8"/>
+    <path d="M16 13v6M14.4 14.6c0-.9 3.2-.9 3.2.4s-3.2.8-3.2 2.1 3.2 1 3.2.3" fill="none" stroke="#7a4d00" stroke-width="1" stroke-linecap="round"/>
+    <path d="M4.5 11.5a2 2 0 0 1 2-2h19a2 2 0 0 1 2 2v1.5h-23z" fill="url(#gBrilho)"/>
+  </symbol>
+
+  <!-- Contas fixas: bolha azul com setas de repetir -->
+  <symbol id="i-fixas" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="13.5" fill="url(#gAzul)" stroke="#0a5f9c" stroke-width="1"/>
+    <path d="M22.5 13.5a7 7 0 0 0-12.6-2.2M9.5 18.5a7 7 0 0 0 12.6 2.2" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M23.8 9.2v5h-5zM8.2 22.8v-5h5z" fill="#fff"/>
+    <ellipse cx="16" cy="9.5" rx="9.5" ry="5.5" fill="url(#gBrilho)"/>
+  </symbol>
+
+  <!-- Tudo certo: bolha verde com ✓ -->
+  <symbol id="i-ok" viewBox="0 0 32 32">
+    <circle cx="16" cy="16" r="13.5" fill="url(#gVerde)" stroke="#1a6e22" stroke-width="1"/>
+    <path d="M9.5 16.5l4.5 4.5 8.5-9" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="16" cy="9.5" rx="9.5" ry="5.5" fill="url(#gBrilho)"/>
+  </symbol>
+</svg>
+
+<header class="topo">
+  <button class="icone" id="btnAjustes" aria-label="Ajustes"><svg class="ic"><use href="#i-engrenagem"/></svg></button>
+  <h1 id="titulo">Lançar</h1>
+  <button class="ajuda" id="btnDuvidas" aria-label="Dúvidas desta tela">?</button>
+  <button class="perdi" id="btnPerdi">Pendências</button>
+</header>
+
+<div id="avisoSalvar" class="aviso" hidden>Este navegador não está salvando os dados. Abra pelo Chrome.</div>
+
+<main>
+  <!-- LANÇAR -->
+  <section id="tela-lancar" class="tela">
+    <div id="avisoBackup" class="dica" hidden>
+      <span id="avisoBackupTexto"></span>
+      <button class="secundario" id="btnBackupAgora" type="button">Fazer backup</button>
+    </div>
+    <form id="formCompra" autocomplete="off">
+      <label class="rotulo" for="cValor">Valor</label>
+      <div class="valor-caixa">
+        <span>R$</span>
+        <input id="cValor" class="valor" inputmode="decimal" placeholder="0,00">
+      </div>
+
+      <p class="rotulo rotulo-acao">Onde? <button type="button" class="link" id="cEditOnde">Editar</button></p>
+      <div class="chips grade2" id="cOnde"></div>
+
+      <details id="cMais">
+        <summary>Mais detalhes (opcional)</summary>
+        <label class="rotulo" for="cNome">Nome</label>
+        <input id="cNome" class="campo" placeholder="ex.: mercado" list="nomesUsados" autocomplete="off">
+        <datalist id="nomesUsados"></datalist>
+        <p class="rotulo rotulo-acao">De quem? <button type="button" class="link" id="cEditQuem">Editar</button></p>
+        <div class="chips grade2" id="cQuem"></div>
+        <p class="rotulo rotulo-acao">Categoria <button type="button" class="link" id="cEditCat">Editar</button></p>
+        <div class="chips grade-cat" id="cCat"></div>
+        <div id="cParcArea">
+        <label class="caixa-sel"><input type="checkbox" id="cParcelado"> <span>Parcelado</span></label>
+        <div id="cParcCaixa" hidden>
+          <div class="linha">
+            <input id="cParc" class="campo curto" type="number" inputmode="numeric" min="1" value="1" aria-label="Parcela atual">
+            <span>de</span>
+            <input id="cParcTot" class="campo curto" type="number" inputmode="numeric" min="1" value="2" aria-label="Total de parcelas">
+          </div>
+          <p class="nota" id="cParcConta" style="margin-top:8px"></p>
+        </div>
+        </div>
+        <label class="rotulo" for="cData">Data da compra</label>
+        <input id="cData" class="campo" type="date">
+      </details>
+
+      <p class="erro" id="cErro"></p>
+      <button class="principal" type="submit">Salvar</button>
+    </form>
+  </section>
+
+  <!-- VENCE LOGO -->
+  <section id="tela-vence" class="tela" hidden>
+    <div id="listaVence"></div>
+    <div id="dicaCartoes" class="dica" hidden>
+      Diga o dia de vencimento dos cartões para as faturas aparecerem aqui.
+      <button class="secundario" id="btnDicaCartoes">Ajustar cartões</button>
+    </div>
+    <button class="secundario largo" id="btnNovaConta">+ Conta</button>
+  </section>
+
+  <!-- RESUMO -->
+  <section id="tela-resumo" class="tela" hidden>
+    <div class="mes">
+      <button class="icone" id="rMesAnt" aria-label="Mês anterior">‹</button>
+      <strong id="rMesNome"></strong>
+      <button class="icone" id="rMesProx" aria-label="Próximo mês">›</button>
+    </div>
+    <div id="sobra"></div>
+    <div class="rosca-caixa" id="rosca"></div>
+    <div id="listaCartoes"></div>
+    <div id="conteudoResumo"></div>
+  </section>
+
+  <!-- CONTAS (fixas e variáveis) -->
+  <section id="tela-fixas" class="tela" hidden>
+    <div class="mes">
+      <button class="icone" id="fMesAnt" aria-label="Mês anterior">‹</button>
+      <strong id="fMesNome"></strong>
+      <button class="icone" id="fMesProx" aria-label="Próximo mês">›</button>
+    </div>
+    <div id="conteudoFixas"></div>
+  </section>
+
+  <!-- SALÁRIO -->
+  <section id="tela-salario" class="tela" hidden>
+    <div class="mes">
+      <button class="icone" id="sMesAnt" aria-label="Mês anterior">‹</button>
+      <strong id="sMesNome"></strong>
+      <button class="icone" id="sMesProx" aria-label="Próximo mês">›</button>
+    </div>
+    <div id="conteudoSalario"></div>
+  </section>
+
+  <!-- COMPRAS -->
+  <section id="tela-compras" class="tela" hidden>
+    <div class="mes">
+      <button class="icone" id="mesAnt" aria-label="Mês anterior">‹</button>
+      <strong id="mesNome"></strong>
+      <button class="icone" id="mesProx" aria-label="Próximo mês">›</button>
+    </div>
+    <div class="resumo" id="resumoCompras"></div>
+    <details id="porCategoria" class="por-categoria" hidden>
+      <summary>Para onde foi (por categoria)</summary>
+      <div id="listaCategorias"></div>
+    </details>
+    <div id="listaCompras"></div>
+  </section>
+</main>
+
+<nav class="abas">
+  <button data-tela="lancar" class="ativa"><svg class="ic"><use href="#i-mais"/></svg>Lançar</button>
+  <button data-tela="vence"><svg class="ic"><use href="#i-calendario"/></svg>Vence logo</button>
+  <button data-tela="resumo"><svg class="ic"><use href="#i-resumo"/></svg>Resumo</button>
+  <button data-tela="fixas"><svg class="ic"><use href="#i-fixas"/></svg>Contas</button>
+  <button data-tela="salario"><svg class="ic"><use href="#i-salario"/></svg>Salário</button>
+  <button data-tela="compras"><svg class="ic"><use href="#i-nota"/></svg>Compras</button>
+</nav>
+
+<dialog id="folha">
+  <div id="folhaConteudo"></div>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+<input type="file" id="arquivoBackup" accept=".json,application/json" hidden>
+
+<script src="app.js"></script>
+</body>
+</html>
