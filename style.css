@@ -587,3 +587,52 @@ body:has(dialog[open]) .fundo i, body:has(dialog[open]) .fundo i::before, body:h
 .amostras .chip:nth-child(4) { background: radial-gradient(ellipse 26% 60% at 82% 60%, rgba(60,165,55,.85), transparent), radial-gradient(ellipse 22% 50% at 96% 30%, rgba(95,200,70,.9), transparent), linear-gradient(180deg, #f1fde4, #b5e8a6); color: #113a1b; text-shadow: none; }
 .amostras .chip:nth-child(5) { background: radial-gradient(ellipse 60% 24% at 32% 30%, rgba(90,240,195,.85), transparent), radial-gradient(ellipse 55% 26% at 72% 42%, rgba(210,110,245,.85), transparent), linear-gradient(180deg, #060820, #251556); color: #f4f1ff; text-shadow: 0 0 4px #0a0826, 0 1px 3px #0a0826; }
 .amostras .chip.sel { border-color: #2f9bff; box-shadow: 0 0 0 3px rgba(47, 155, 255, .45); }
+
+/* ========= Abertura =========
+   Clima de ligar o computador nos anos 2000: ícone brilhando e luzinhas correndo numa cápsula.
+   O fundo é o do tema (preto no Dark Aero), para a abertura se dissolver no app.
+   Dura 2,5 s, muda a cor da luz com o tema, e um toque pula (app.js). */
+.abertura { display: none; }
+:root[data-abertura] .abertura {
+  --luz: #3fb4ff; --luz2: #c4ecff;
+  position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  --letra: #fff; --halo: rgba(0,0,0,.65); --trilho: linear-gradient(#1a1c20, #000); --borda: #8b9099;
+  background: #000; animation: ab-sai .4s 2.1s ease-in both;
+}
+:root[data-abertura][data-visual="claro"] .abertura {
+  --luz: #1f9bee; --luz2: #a5e0ff; --letra: #07406f; --halo: rgba(255,255,255,.9); --trilho: linear-gradient(#cfe6f5, #fff); --borda: #3f86b5;
+  background: radial-gradient(circle at 50% 46%, rgba(255,255,255,.85), rgba(255,255,255,.25) 42%, transparent 70%), url("img/aero/fundo.jpg") 50% 100% / cover no-repeat, #a9dcfa;
+}
+:root[data-abertura][data-visual="eco"] .abertura {
+  --luz: #3fae2a; --luz2: #c2f5a4; --letra: #14502a; --halo: rgba(255,255,255,.9); --trilho: linear-gradient(#d3ebcf, #fff); --borda: #4d9160;
+  background: radial-gradient(circle at 50% 46%, rgba(255,255,255,.85), rgba(255,255,255,.3) 42%, transparent 70%), url("img/eco/fundo.jpg") 50% 100% / cover no-repeat, #e6f6ea;
+}
+:root[data-abertura][data-visual="aurora"] .abertura {
+  --luz: #9a6bff; --luz2: #b8ffe6;
+  background: radial-gradient(circle at 50% 46%, rgba(122,92,230,.45), transparent 60%), url("img/aurora/fundo.jpg") 50% 100% / cover no-repeat, #090a20;
+}
+.ab-icone {
+  position: relative; overflow: hidden; width: 124px; height: 124px; border-radius: 28px;
+  background: url("icon-512.png") 50% 52% / 142%;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), 0 0 46px -6px var(--luz);
+  animation: ab-entra .5s ease-out both;
+}
+/* brilho de vidro em cima e um reflexo que atravessa o ícone */
+.ab-icone::before { content: ""; position: absolute; inset: 0 0 56%; border-radius: 28px 28px 50% 50% / 28px 28px 22px 22px; background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.08)); }
+.ab-icone::after { content: ""; position: absolute; inset: -20% 0; background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.75) 50%, transparent 62%); animation: ab-reflexo .7s .45s ease-in-out both; }
+.ab-nome { margin: 20px 0 34px; color: var(--letra); text-shadow: 0 0 12px var(--halo), 0 1px 2px var(--halo); font-size: 34px; font-weight: 700; letter-spacing: -.5px; line-height: 1.2; text-align: center; animation: ab-entra .5s .12s ease-out both; }
+.ab-barra {
+  position: relative; overflow: hidden; width: 168px; height: 18px; box-sizing: border-box; border: 2px solid var(--borda); border-radius: 7px;
+  background: var(--trilho); animation: ab-entra .3s .2s ease-out both;
+}
+/* três luzinhas em fila */
+.ab-barra i {
+  position: absolute; top: 2px; bottom: 2px; left: 0; width: 44px;
+  background: linear-gradient(var(--luz2), var(--luz) 45%, var(--luz) 60%, var(--luz2)); 
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 12px, transparent 12px 16px); mask: repeating-linear-gradient(90deg, #000 0 12px, transparent 12px 16px);
+  animation: ab-corre 1s .25s linear 2 both;
+}
+@keyframes ab-entra { from { opacity: 0; transform: scale(.94); } }
+@keyframes ab-reflexo { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes ab-corre { from { transform: translateX(-46px); } to { transform: translateX(168px); } }
+@keyframes ab-sai { to { opacity: 0; visibility: hidden; } }

@@ -605,6 +605,7 @@ const aConfirmar = () => estado.compras.filter((c) => c.quem === 'A confirmar');
 function pagarItem(item, msg) {
   const marcar = () => {
     marcarPago(item, true);
+    pedirSom('pago');
     desenhar();
     toast(msg, () => { marcarPago(item, false); desenhar(); });
   };
@@ -645,6 +646,7 @@ function marcarPago(item, pago) {
 /* ========= Avisos rápidos (toast) ========= */
 let toastTimer;
 function toast(msg, desfazer) {
+  if (/salv|atualizad|de novo|confirmado|economizou/i.test(msg)) pedirSom('salvou'); // avisos de erro e de apagar ficam só com o toque
   const t = $('toast');
   t.innerHTML = '<svg class="ic-p"><use href="#i-ok"/></svg><span>' + esc(msg) + '</span>' + (desfazer ? '<button>Desfazer</button>' : '');
   t.hidden = false;
@@ -1864,6 +1866,7 @@ function editarDivida(f, ini = {}) {
     $('dQuitei').onclick = async () => {
       if (!(await confirmar('Marcar "' + f.nome + '" como quitada? As próximas parcelas somem.', 'Quitei'))) return;
       f.quitada = hoje();
+      pedirSom('pago');
       fechar('Dívida quitada');
     };
     $('dApagar').onclick = apagar;
@@ -2359,6 +2362,7 @@ function abrirAjustes() {
     '<p class="rotulo">Tema</p><div class="amostras" id="aTema"></div>' +
     '<p class="sub" style="margin-top:8px">Automático segue o celular: Aero no modo claro, Dark Aero no escuro.</p>' +
     '<label class="caixa-sel" style="margin:8px 0 14px"><input type="checkbox" id="aMov"' + (document.documentElement.dataset.movimento === 'nao' ? '' : ' checked') + '> <span>Fundo com movimento</span></label>' +
+    '<label class="caixa-sel" style="margin:0 0 14px"><input type="checkbox" id="aSom"' + (somLigado ? ' checked' : '') + '> <span>Sons nos toques</span></label>' +
     '<button class="secundario largo" id="aCartoes">Dias dos cartões</button>' +
     '<p class="rotulo">Backup</p>' +
     '<p class="sub">' + (estado.ultimoBackup ? 'Último backup: ' + dataBonita(estado.ultimoBackup) + '.' : 'Você ainda não fez nenhum backup.') +
@@ -2370,6 +2374,7 @@ function abrirAjustes() {
   );
   montarChips($('aTema'), TEMAS, document.documentElement.dataset.tema || '', aplicarTema);
   $('aMov').onchange = () => aplicarMovimento($('aMov').checked);
+  $('aSom').onchange = () => aplicarSom($('aSom').checked);
   $('aCartoes').onclick = abrirCartoes;
   $('aDuvidas').onclick = abrirTodasDuvidas;
   $('aBackup').onclick = () => { fazerBackup(); fecharFolha(); };
@@ -2632,6 +2637,17 @@ document.addEventListener('visibilitychange', () => {
   desenhar();
   sincronizar(); // o celular pode ter pausado o app enquanto outra janela salvava
 });
+
+// Abertura: o CSS faz tudo e some sozinho; aqui só o toque que pula e a limpeza no fim
+function fecharAbertura() {
+  $('abertura').remove();
+  delete document.documentElement.dataset.abertura;
+  vestirTema(); // devolve a cor da barra do celular
+}
+if (document.documentElement.dataset.abertura) {
+  $('abertura').addEventListener('click', fecharAbertura, { once: true });
+  $('abertura').addEventListener('animationend', (e) => { if (e.target === $('abertura')) fecharAbertura(); });
+} else $('abertura').remove();
 
 (async () => {
   await carregar();

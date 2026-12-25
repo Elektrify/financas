@@ -6,11 +6,16 @@ const celularEscuro = matchMedia('(prefers-color-scheme: dark)');
 function vestirTema() {
   const r = document.documentElement.dataset;
   r.visual = COR_BARRA[r.tema] ? r.tema : celularEscuro.matches ? 'escuro' : 'claro';
-  document.querySelector('meta[name="theme-color"]').content = COR_BARRA[r.visual];
+  document.querySelector('meta[name="theme-color"]').content = r.abertura && r.visual === 'escuro' ? '#000000' : COR_BARRA[r.visual];
 }
 try {
   document.documentElement.dataset.tema = localStorage.getItem('tema') || '';
   document.documentElement.dataset.movimento = localStorage.getItem('movimento') || 'sim';
+  // abertura: uma vez por vez que o app abre do zero, e nunca com "reduzir movimento" ligado no celular
+  if (!sessionStorage.getItem('abriu') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.documentElement.dataset.abertura = 'sim';
+  }
+  sessionStorage.setItem('abriu', '1');
 } catch (e) {}
 vestirTema();
 celularEscuro.addEventListener('change', vestirTema);
