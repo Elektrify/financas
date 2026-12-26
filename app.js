@@ -2529,8 +2529,10 @@ function abrirAjustes() {
     '<div class="acoes"><button class="secundario" id="aRestaurar">Restaurar</button><button class="principal" id="aBackup">Fazer backup</button></div>' +
     (temCopia ? '<button class="apagar" id="aVoltar">Desfazer a última restauração</button>' : '') +
     '<p class="rotulo">Ajuda</p><button class="secundario largo" id="aDuvidas" style="margin-top:0">Dúvidas</button>' +
-    '<button class="apagar" id="aFechar">Fechar</button>'
+    '<p class="sub" id="aVersao" style="margin-top:14px;text-align:center"></p><button class="apagar" id="aFechar">Fechar</button>'
   );
+  // a versão que está guardada no aparelho (número do CACHE em sw.js): ajuda a saber se já atualizou
+  if (window.caches) caches.keys().then((l) => { const n = l.filter((k) => k.startsWith('financas-v')).sort().pop(); if (n && $('aVersao')) $('aVersao').textContent = 'Versão ' + n.slice(10); }).catch(() => {});
   montarChips($('aTema'), TEMAS, document.documentElement.dataset.tema || '', aplicarTema);
   $('aMov').onchange = () => aplicarMovimento($('aMov').checked);
   $('aSom').onchange = () => aplicarSom($('aSom').checked);
@@ -2789,12 +2791,13 @@ $('folha').addEventListener('click', (e) => { if (e.target === $('folha')) fecha
 for (const b of document.querySelectorAll('.abas button')) b.onclick = () => irPara(b.dataset.tela);
 
 /* Arrastar para os lados troca de aba (para a esquerda vai para a próxima; nas pontas não dá a volta).
-   Não vale com a folha aberta, em campo de digitar, nem começando na beirada, que é o "voltar" do Android. */
+   Tolerante com dedo inclinado ou devagar. Não vale com a folha aberta, no campo em que estou digitando, se a tela rolou
+   nem começando bem na beirada, que é o "voltar" do Android. */
 let arrasto = null;
 document.addEventListener('touchstart', (e) => {
   const t = e.touches[0];
-  arrasto = e.touches.length === 1 && !$('folha').open && !e.target.closest('input, textarea, select') &&
-    t.clientX > 28 && t.clientX < innerWidth - 28 ? { x: t.clientX, y: t.clientY, quando: e.timeStamp } : null;
+  arrasto = e.touches.length === 1 && !$('folha').open && !(e.target === document.activeElement && e.target.matches('input, textarea')) &&
+    t.clientX > 12 && t.clientX < innerWidth - 12 ? { x: t.clientX, y: t.clientY, rolagem: scrollY } : null;
 }, { passive: true });
 document.addEventListener('touchcancel', () => { arrasto = null; });
 document.addEventListener('touchend', (e) => {
@@ -2802,7 +2805,7 @@ document.addEventListener('touchend', (e) => {
   arrasto = null;
   if (!a || $('folha').open) return;
   const dx = t.clientX - a.x, dy = t.clientY - a.y;
-  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy) || e.timeStamp - a.quando > 700) return; // rolando a tela ou só encostando
+  if (Math.abs(dx) < 50 || Math.abs(dx) < 1.2 * Math.abs(dy) || Math.abs(scrollY - a.rolagem) > 10) return; // rolando a tela ou só encostando
   const abas = Object.keys(TITULOS), nova = abas[abas.indexOf(telaAtual) + (dx < 0 ? 1 : -1)];
   if (!nova) return;
   irPara(nova);
