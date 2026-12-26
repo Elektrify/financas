@@ -146,8 +146,14 @@
         <label class="rotulo" for="cNome">Nome</label>
         <input id="cNome" class="campo" placeholder="ex.: mercado" list="nomesUsados" autocomplete="off">
         <datalist id="nomesUsados"></datalist>
-        <p class="rotulo rotulo-acao">De quem? <button type="button" class="link" id="cEditQuem">Editar</button></p>
+        <label class="caixa-sel"><input type="checkbox" id="cDividir"> <span>Dividir com alguém</span></label>
+        <p class="rotulo rotulo-acao"><span id="cQuemRotulo">De quem?</span> <button type="button" class="link" id="cEditQuem">Editar</button></p>
         <div class="chips grade2" id="cQuem"></div>
+        <div id="cDivCaixa" hidden>
+          <label class="rotulo" for="cMinha">Minha parte</label>
+          <input id="cMinha" class="campo" inputmode="decimal" placeholder="0,00">
+          <p class="nota" id="cDivConta" style="margin-top:8px"></p>
+        </div>
         <p class="rotulo rotulo-acao">Categoria <button type="button" class="link" id="cEditCat">Editar</button></p>
         <div class="chips grade-cat" id="cCat"></div>
         <div id="cParcArea">
@@ -246,6 +252,7 @@
 <input type="file" id="arquivoBackup" accept=".json,application/json" hidden>
 
 <script src="som.js"></script>
+<script src="planilha.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

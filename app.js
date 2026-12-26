@@ -22,16 +22,18 @@ const estadoPadrao = () => ({
   // contas de todo mês: {id, nome, dia, cat, desde: "AAAA-MM", valor} (fixa) ou
   // com tipo: 'variavel' e valores: {"AAAA-MM": valor}, porque muda a cada mês
   fixas: [],
-  catContas: ['Casa', 'Assinatura', 'Saúde', 'Pessoal', 'Outros'],
+  catContas: ['Casa', 'Assinatura', 'Saúde', 'Educação', 'Pessoal', 'Outros'],
   economias: { nomes: ['Reserva'], meses: {} }, // meses: {"AAAA-MM": [valor1, valor2]}
-  // turmas (as aulas que eu dou): {id, nome, valor (por aula), dias: {diaDaSemana(0-6): aulas naquele dia}}
+  // turmas (as aulas que eu dou): {id, nome, valor (por aula), dias: {diaDaSemana(0-6): aulas naquele dia}, escola (id, opcional),
+  // desde: "AAAA-MM" (primeiro mês que conta; as antigas não têm e contam sempre)}
+  // escolas: {id, nome}. Só agrupam as turmas: valor e dias são de cada turma
   // entradas: {id, nome, valor, data}
   // modoSalario: 'bruto' (o app tira os descontos) ou 'liquido' (já é o que cai na conta)
   // descontos: {id, nome, valor, cat} + imposto: 'inss'|'ir' e auto (true = valor calculado pelo app); dívidas com folha: true também contam como desconto
-  renda: { salario: 0, modoSalario: 'bruto', descontos: [], dependentes: 0, turmas: [], entradas: [] },
+  renda: { salario: 0, modoSalario: 'bruto', descontos: [], dependentes: 0, escolas: [], turmas: [], entradas: [] },
   catDescontos: ['Impostos', 'Saúde', 'Benefícios', 'Outros'],
   pessoas: ['Mãe', 'Pai'], // as outras pessoas do 'De quem'
-  categorias: ['Mercado', 'Comida', 'Transporte', 'Casa', 'Saúde', 'Lazer', 'Roupas', 'Outros'],
+  categorias: ['Mercado', 'Comida', 'Transporte', 'Casa', 'Saúde', 'Educação', 'Lazer', 'Roupas', 'Outros'],
   onde: [ // cartões do 'Onde?'; arquivado = some do Lançar, mas o histórico fica
     { id: 'itau-click', nome: 'Itaú Click', cor: 'var(--c1)' },
     { id: 'itau-mc', nome: 'Itaú MC', cor: 'var(--c2)' },
@@ -124,10 +126,13 @@ function conferirDados(e) {
   const diasAula = (o) => { const r = {}; if (ehObj(o)) for (const k in o) if (/^[0-6]$/.test(k) && numero(o[k]) > 0) r[k] = numero(o[k]); return r; };
   const r = conferirRenda(e.renda);
   if (r.passado != null) r.passado = porMes(r.passado, (x) => (ehObj(x) ? conferirRenda({ ...x }) : null));
+  r.escolas = conferirLista(r.escolas, (x) => ({ id: idBom(x.id), nome: texto(x.nome) || 'Escola' }));
   r.turmas = conferirLista(r.turmas, (t) => ({
     ...t, id: idBom(t.id), nome: texto(t.nome), valor: numero(t.valor), dias: diasAula(t.dias),
     ...(t.passado != null ? { passado: porMes(t.passado, (x) => (ehObj(x) ? { ...x, ...(x.valor !== undefined ? { valor: numero(x.valor) } : {}), ...(x.dias !== undefined ? { dias: diasAula(x.dias) } : {}) } : null)) } : {}),
   }));
+  for (const t of r.turmas) if (!r.escolas.some((x) => x.id === t.escola)) delete t.escola; // escola que não existe: aula avulsa
+  for (const t of r.turmas) if (t.desde != null && !ehMes(t.desde)) delete t.desde;
   r.entradas = conferirLista(r.entradas, (x) => (ehData(x.data) ? { ...x, id: idBom(x.id), nome: texto(x.nome), valor: numero(x.valor) } : null));
   const p = estadoPadrao();
   for (const k of ['pessoas', 'categorias', 'catContas', 'catDescontos']) e[k] = listaTextos(e[k], p[k]);
@@ -714,7 +719,7 @@ function montarChipsCat(caixa, selecionado, aoEscolher, lista = estado.categoria
 }
 
 /* ========= Tela: Lançar ========= */
-const form = { cartao: null, quem: null, cat: null };
+const form = { cartao: null, quem: null, cat: null, com: null, minhaMexida: false }; // com = com quem divido
 
 function limparForm() {
   $('cValor').value = '';
@@ -731,7 +736,10 @@ function limparForm() {
   form.cat = null;
   montarChips($('cOnde'), cartoesAtivos(), form.cartao, (id) => { form.cartao = id; parcelaSoNoCartao(); });
   parcelaSoNoCartao();
-  montarChips($('cQuem'), opcoesPessoas(), null, (id) => (form.quem = id));
+  $('cDividir').checked = false;
+  form.com = null;
+  form.minhaMexida = false;
+  chipsQuem();
   montarChipsCat($('cCat'), null, (id) => (form.cat = id));
   // nomes já usados viram sugestões ao digitar
   const nomes = [...new Set([...estado.compras].reverse().map((c) => c.nome).filter(Boolean))].slice(0, 40);
@@ -746,13 +754,40 @@ $('cNome').addEventListener('change', () => {
   if (!ant) return;
   if (!form.quem && ant.quem !== 'A confirmar') {
     form.quem = ant.quem;
-    montarChips($('cQuem'), opcoesPessoas(), form.quem, (id) => (form.quem = id));
+    chipsQuem();
   }
   if (!form.cat && ant.cat) {
     form.cat = ant.cat;
     montarChipsCat($('cCat'), form.cat, (id) => (form.cat = id));
   }
 });
+
+/* Dividir: a compra vira duas, a minha parte ("Eu") e a da outra pessoa. Assim faturas, Resumo e planilha
+   já contam certo sozinhos. Começa na metade, e dá para mudar a minha parte. */
+function chipsQuem() {
+  const dividir = $('cDividir').checked;
+  $('cQuemRotulo').textContent = dividir ? 'Dividir com quem?' : 'De quem?';
+  $('cDivCaixa').hidden = !dividir;
+  if (dividir) montarChips($('cQuem'), estado.pessoas.map((p) => ({ id: p, nome: p })), form.com, (id) => { form.com = id; contaDividir(); });
+  else montarChips($('cQuem'), opcoesPessoas(), form.quem, (id) => (form.quem = id));
+  contaDividir();
+}
+function contaDividir() {
+  const total = lerValor($('cValor').value);
+  if (!form.minhaMexida) $('cMinha').value = total > 0 ? valorParaCampo(centavos(total / 2)) : '';
+  const minha = lerValor($('cMinha').value);
+  $('cDivConta').textContent = !estado.pessoas.length ? 'Toque em Editar para colocar o nome da pessoa.'
+    : !(total > 0) ? 'Coloque o valor inteiro lá em cima.'
+    : !(minha > 0) ? 'Coloque a sua parte.'
+      : minha > 0 && minha < total ? 'Eu ' + brl(minha) + ' · ' + (form.com || 'outra pessoa') + ' ' + brl(centavos(total - minha))
+        : 'Sua parte precisa ser menor que ' + brl(total) + '.';
+}
+$('cDividir').addEventListener('change', () => {
+  if (!form.com && estado.pessoas.includes(form.quem)) form.com = form.quem; // já tinha escolhido a pessoa
+  chipsQuem();
+});
+$('cMinha').addEventListener('input', () => { form.minhaMexida = true; contaDividir(); }); // mexeu: não volta mais sozinho para a metade
+$('cValor').addEventListener('input', contaDividir);
 
 // no débito não existe parcela: a caixinha some e a compra vai como 1/1
 const aceitaParcela = (idCartao) => idCartao !== DEBITO.id;
@@ -916,7 +951,8 @@ function refazerChipsLancar() {
   parcelaSoNoCartao();
   if (!listaPessoas().includes(form.quem)) form.quem = null;
   if (!estado.categorias.includes(form.cat)) form.cat = null;
-  montarChips($('cQuem'), opcoesPessoas(), form.quem, (id) => (form.quem = id));
+  if (!estado.pessoas.includes(form.com)) form.com = null;
+  chipsQuem();
   montarChipsCat($('cCat'), form.cat, (id) => (form.cat = id));
   desenhar();
 }
@@ -961,23 +997,30 @@ $('formCompra').addEventListener('submit', (e) => {
   if (!form.cartao) { $('cErro').textContent = 'Escolha onde foi a compra.'; return; }
   const pc = aceitaParcela(form.cartao) && $('cParcelado').checked ? lerParcelas($('cParc'), $('cParcTot')) : { parc: 1, parcTot: 1 };
   if (pc.parcTot > MAX_PARCELAS) { $('cErro').textContent = ERRO_PARCELAS; $('cParcTot').focus(); return; }
-  const compra = {
+  let partes = [[form.quem || 'A confirmar', valor]];
+  if ($('cDividir').checked) {
+    const minha = lerValor($('cMinha').value);
+    if (!form.com) { $('cErro').textContent = 'Escolha com quem dividir.'; return; }
+    if (!(minha > 0 && minha < valor)) { $('cErro').textContent = minha > 0 ? 'Sua parte precisa ser menor que o valor da compra.' : 'Coloque a sua parte.'; $('cMinha').focus(); return; }
+    partes = [[form.com, centavos(valor - minha)], ['Eu', minha]]; // a minha por último: é ela que o nome sugere da próxima vez
+  }
+  const novas = partes.map(([quem, total]) => ({
     id: novoId(),
-    total: valor,
-    valor: valorParcela(valor, pc.parc, pc.parcTot),
+    total,
+    valor: valorParcela(total, pc.parc, pc.parcTot),
     cartao: form.cartao,
     nome: $('cNome').value.trim(),
-    quem: form.quem || 'A confirmar',
+    quem,
     cat: form.cat,
     ...pc,
     data: $('cData').value || hoje(),
-  };
-  estado.compras.push(compra);
-  estado.ultimoCartao = compra.cartao;
+  }));
+  estado.compras.push(...novas);
+  estado.ultimoCartao = form.cartao;
   salvar();
   limparForm();
-  toast('Compra salva', () => {
-    estado.compras = estado.compras.filter((c) => c.id !== compra.id);
+  toast(novas.length > 1 ? 'Compra salva em duas partes' : 'Compra salva', () => {
+    estado.compras = estado.compras.filter((c) => !novas.some((n) => n.id === c.id));
     salvar();
     desenhar();
   });
@@ -1562,6 +1605,45 @@ function sobraDoMes(a, m) {
   const eco = (estado.economias.meses[chave] || []).reduce((s, v) => s + (v || 0), 0);
   return { ent, fixas, dividas, avulsas, minhas, eco, sobra: ent.total - fixas - avulsas - minhas - eco };
 }
+// primeiro mês com alguma anotação: antes dele o app não sabe de nada
+function primeiroMes() {
+  const e = estado, r = e.renda, k = Object.keys(r.passado || {}).sort()[0];
+  // salário 0 até o mês k: ele foi cadastrado no mês seguinte
+  const doSalario = k && !r.passado[k].salario ? [mudarMes({ a: +k.slice(0, 4), m: k.slice(5) - 1 }, 1)].map((x) => chaveMes(x.a, x.m)) : [];
+  return [...e.compras, ...e.contas, ...r.entradas].map((x) => x.data.slice(0, 7))
+    .concat([...e.fixas, ...r.turmas].map((x) => x.desde).filter(Boolean), doSalario, e.fixas.flatMap((f) => Object.keys(f.hist || {})), Object.keys(e.economias.meses).filter((k) => e.economias.meses[k].some(Boolean)))
+    .sort()[0] || hoje().slice(0, 7);
+}
+// os meses do ano que já têm anotação (usado na tela "O ano" e na planilha do ano)
+function mesesDoAno(a) {
+  const de = primeiroMes(), agora = hoje().slice(0, 7), r = [];
+  for (let m = 0; m < 12; m++) {
+    const chave = chaveMes(a, m);
+    if (chave < de || chave > agora) continue;
+    const s = sobraDoMes(a, m);
+    r.push({ m, agora: chave === agora, entrou: centavos(s.ent.total), gastou: centavos(s.ent.total - s.sobra - s.eco), guardou: centavos(s.eco), sobrou: centavos(s.sobra) });
+  }
+  return r;
+}
+// "O ano": o total e uma linha por mês, do mais novo para o mais antigo; tocar num mês abre ele no Resumo
+function abrirAno(todos = false) {
+  const { a } = mesVisto, meses = mesesDoAno(a).reverse();
+  const soma = (k) => meses.reduce((t, x) => t + x[k], 0), total = centavos(soma('sobrou'));
+  const partes = (x) => 'entrou ' + brl(x.entrou) + '<br>gastou ' + brl(x.gastou) + (x.guardou ? '<br>guardou ' + brl(x.guardou) : '');
+  abrirFolha('<h2>O ano de ' + a + '</h2>' + (meses.length
+    ? '<div class="destaque' + (total < 0 ? ' falta' : '') + '" style="margin:14px 0"><small>' + (total < 0 ? 'Faltou até agora' : 'Sobrou até agora') + '</small><b>' + brl(Math.abs(total)) + '</b><small>' +
+      partes({ entrou: soma('entrou'), gastou: soma('gastou'), guardou: soma('guardou') }) + '</small></div>' +
+      (todos ? meses : meses.slice(0, LIMITE)).map((x) => linhaResumo('mes', x.m, '', MESES[x.m][0].toUpperCase() + MESES[x.m].slice(1),
+        (x.agora ? 'em andamento<br>' : '') + partes(x), (x.sobrou < 0 ? 'faltou ' : 'sobrou ') + brl(Math.abs(x.sobrou)))).join('') +
+      (!todos && meses.length > LIMITE ? '<button class="vermais" id="anMais">Ver mais (' + (meses.length - LIMITE) + ')</button>' : '')
+    : '<p class="vazio-mini">Nenhum mês anotado em ' + a + ' ainda.</p>') +
+    '<button class="apagar" id="anFechar">Fechar</button>');
+  for (const b of $('folhaConteudo').querySelectorAll('[data-acao="mes"]')) {
+    b.onclick = () => { mesVisto = { a, m: Number(b.dataset.arg) }; fecharFolha(); desenharResumo(); window.scrollTo(0, 0); };
+  }
+  if ($('anMais')) $('anMais').onclick = () => abrirAno(true);
+  $('anFechar').onclick = fecharFolha;
+}
 function abrirSobra(s, m) {
   const linha = (n, v, sinal) => '<li><span>' + n + '</span><b>' + sinal + ' ' + brl(v) + '</b></li>';
   abrirFolha(
@@ -1587,7 +1669,7 @@ function desenharResumo() {
   const s = sobraDoMes(a, m);
   $('sobra').innerHTML = '<button class="destaque destaque-botao' + (s.sobra < 0 ? ' falta' : '') + '" id="btnSobra"><small>' +
     (s.sobra >= 0 ? 'Sobra em ' : 'Falta em ') + MESES[m] + '</small><b>' + brl(Math.abs(s.sobra)) + '</b><small>' +
-    (s.ent.total ? 'toque para ver a conta' : 'coloque seu salário na aba Salário') + '</small></button>';
+    (s.ent.total ? 'toque para ver a conta' : 'coloque seu salário na aba Salário') + '</small></button><button class="secundario largo" id="btnAno" style="margin:0 0 14px">Ver o ano de ' + a + '</button>';
   const semDono = comprasDoMes(mesVisto).filter((c) => c.quem === 'A confirmar');
   if (semDono.length) {
     $('sobra').insertAdjacentHTML('beforeend', linhaResumo('confirmar', '', '', plural(semDono.length, 'compra', 'compras') + ' a confirmar',
@@ -1596,6 +1678,7 @@ function desenharResumo() {
       [...new Set(comprasDoMes({ a, m }).map((c) => c.origem))].filter((c) => c.quem === 'A confirmar'));
   }
   $('btnSobra').onclick = () => abrirSobra(s, m);
+  $('btnAno').onclick = () => abrirAno();
   // gráfico de rosca + cada cartão (inclui o débito) separado
   desenharCartoes();
   let h = '';
@@ -1636,6 +1719,7 @@ function desenharResumo() {
     }
   }
 
+  h += '<h3 class="bloco-titulo">Guardar ou mostrar</h3><button class="secundario largo" data-acao="planilha">Planilha do mês</button><button class="secundario largo" data-acao="planilhaano">Planilha do ano</button>';
   $('conteudoResumo').innerHTML = h;
 }
 
@@ -1647,6 +1731,8 @@ $('conteudoResumo').addEventListener('click', (e) => {
   const { acao, arg } = b.dataset;
   if (acao === 'irfixas') irPara('fixas');
   if (acao === 'irdescontos') irDescontos();
+  if (acao === 'planilha') abrirPlanilha(false); // planilha.js
+  if (acao === 'planilhaano') abrirPlanilha(true);
   if (acao === 'irdividas') { irPara('fixas'); $('tituloDividas').scrollIntoView({ block: 'start' }); }
   if (acao === 'mes') { mesVisto = mudarMes(mesVisto, Number(arg)); desenharResumo(); window.scrollTo(0, 0); }
   if (acao === 'eco') editarEconomia(Number(arg));
@@ -1999,7 +2085,30 @@ function aulasNoMes(dias, a, m) {
   for (const [dow, n] of Object.entries(dias)) t += vezesNoMes(a, m, Number(dow)) * n;
   return t;
 }
-const valorAulasNoMes = (a, m) => estado.renda.turmas.map((t) => emVigor(t, chaveMes(a, m))).reduce((s, t) => s + aulasNoMes(t.dias, a, m) * t.valor, 0);
+const jaExiste = (t, chave) => !t.desde || chave >= t.desde; // antes do mês em que foi criada, a turma não conta
+const valorAulasNoMes = (a, m) => estado.renda.turmas.filter((t) => jaExiste(t, chaveMes(a, m))).map((t) => emVigor(t, chaveMes(a, m))).reduce((s, t) => s + aulasNoMes(t.dias, a, m) * t.valor, 0);
+const turmasDa = (escola) => estado.renda.turmas.filter((t) => t.escola === escola); // undefined = sem escola
+const turmasVistas = (escola) => turmasDa(escola).filter((t) => jaExiste(t, chaveVista())); // só as que valem no mês da tela
+// quantas aulas e quanto dá um grupo de turmas no mês
+function somaTurmas(turmas, a, m) {
+  let n = 0, valor = 0;
+  for (const t of turmas) {
+    const v = emVigor(t, chaveMes(a, m)), q = aulasNoMes(v.dias, a, m);
+    n += q; valor += q * v.valor;
+  }
+  return { n, valor };
+}
+function linhaTurma(t) {
+  const { a, m } = mesVisto, v = emVigor(t, chaveMes(a, m)), n = aulasNoMes(v.dias, a, m);
+  const dias = ORDEM_SEMANA.filter((d) => v.dias[d]).map((d) => DIAS_CURTOS[d]).join(', ');
+  return linhaResumo('turma', t.id, '', t.nome,
+    (dias || 'sem dias') + '<br>' + plural(n, 'aula', 'aulas') + ' × ' + brl(v.valor), brl(n * v.valor));
+}
+function linhaEscola(x) {
+  const turmas = turmasVistas(x.id), s = somaTurmas(turmas, mesVisto.a, mesVisto.m);
+  return linhaResumo('escola', x.id, '', x.nome,
+    turmas.length ? plural(turmas.length, 'turma', 'turmas') + ' · ' + plural(s.n, 'aula', 'aulas') : turmasDa(x.id).length ? 'nenhuma turma neste mês' : 'nenhuma turma ainda', brl(s.valor));
+}
 let verTodosDescontos = false;
 function desenharSalario() {
   const { a, m } = mesVisto;
@@ -2036,20 +2145,16 @@ function desenharSalario() {
   h += '<button class="secundario largo" data-acao="novodesconto">+ Desconto</button>';
   if (!rv.descontos.some((x) => x.imposto)) h += '<button class="secundario largo" data-acao="impostos">Calcular INSS e imposto de renda</button>';
 
-  // cada aula com seu nome, dias e valor; tocar abre para mudar
-  h += '<h3 class="bloco-titulo">Aulas</h3>';
-  if (!r.turmas.length) h += '<p class="vazio-mini">Nenhuma aula ainda.</p>';
-  for (const t of verTodasTurmas ? r.turmas : r.turmas.slice(0, LIMITE)) {
-    const v = emVigor(t, chave);
-    const dias = ORDEM_SEMANA.filter((d) => v.dias[d]).map((d) => DIAS_CURTOS[d]).join(', ');
-    const n = aulasNoMes(v.dias, a, m);
-    h += linhaResumo('turma', t.id, '', t.nome,
-      (dias || 'sem dias') + '<br>' + plural(n, 'aula', 'aulas') + ' × ' + brl(v.valor), brl(n * v.valor));
+  // cada escola numa linha (tocar mostra as turmas) e, depois, as aulas sem escola
+  h += '<h3 class="bloco-titulo">Escolas e aulas</h3>';
+  const aulas = [...r.escolas.map(linhaEscola), ...turmasVistas(undefined).map(linhaTurma)];
+  if (!aulas.length) h += '<p class="vazio-mini">Nenhuma aula ainda.</p>';
+  h += (verTodasTurmas ? aulas : aulas.slice(0, LIMITE)).join('');
+  if (aulas.length > LIMITE) {
+    h += '<button class="vermais" data-acao="verturmas">' + (verTodasTurmas ? 'Ver menos' : 'Ver mais (' + (aulas.length - LIMITE) + ')') + '</button>';
   }
-  if (r.turmas.length > LIMITE) {
-    h += '<button class="vermais" data-acao="verturmas">' + (verTodasTurmas ? 'Ver menos' : 'Ver mais (' + (r.turmas.length - LIMITE) + ')') + '</button>';
-  }
-  h += '<button class="secundario largo" data-acao="novaturma">+ Aula</button>';
+  h += '<button class="secundario largo" data-acao="novaescola">+ Escola</button>' +
+    '<button class="secundario largo" data-acao="novaturma">+ Aula sem escola</button>';
   if (r.turmas.length) {
     h += '<p class="nota">Aulas de ' + MESES[m] + ': ' + brl(valorAulasNoMes(a, m)) + ', recebe em ' + MESES[prox.m] + '.' +
       '<br>Neste mês entram as de ' + MESES[ant.m] + ': ' + brl(recebeAulas) + '.</p>';
@@ -2074,6 +2179,8 @@ $('conteudoSalario').addEventListener('click', (e) => {
   const { acao, arg } = b.dataset;
   if (acao === 'turma') editarTurma(r.turmas.find((x) => x.id === arg));
   if (acao === 'novaturma') editarTurma(null);
+  if (acao === 'escola') abrirEscola(arg);
+  if (acao === 'novaescola') nomearEscola(null);
   if (acao === 'verturmas') { verTodasTurmas = !verTodasTurmas; desenharSalario(); }
   if (acao === 'salario') editarSalario();
   if (acao === 'desconto') {
@@ -2214,21 +2321,71 @@ function editarDesconto(x, rasc = {}) {
   };
 }
 
-/* Uma aula: nome, valor por aula e em que dias da semana */
-function editarTurma(t) {
-  const nova = !t;
+/* Uma escola: só o nome e as turmas dela */
+function abrirEscola(id, verTudo = false) {
+  const x = estado.renda.escolas.find((y) => y.id === id);
+  if (!x) { fecharFolha(); return; }
+  const turmas = turmasVistas(id), s = somaTurmas(turmas, mesVisto.a, mesVisto.m);
+  abrirFolha('<h2>' + esc(x.nome) + '</h2>' +
+    '<p class="nota">' + (turmas.length ? 'Aulas de ' + MESES[mesVisto.m] + ': ' + plural(s.n, 'aula', 'aulas') + ', <b>' + brl(s.valor) + '</b>'
+      : turmasDa(id).length ? 'Nenhuma turma em ' + mesAno(chaveVista()) + '. As que você criou começam depois.'
+      : 'Agora adicione as turmas. Cada uma tem o próprio valor e os próprios dias.') + '</p>' +
+    '<div id="eTurmas">' + (verTudo ? turmas : turmas.slice(0, LIMITE)).map(linhaTurma).join('') + '</div>' +
+    (turmas.length > LIMITE ? '<button class="vermais" id="eMais">' + (verTudo ? 'Ver menos' : 'Ver mais (' + (turmas.length - LIMITE) + ')') + '</button>' : '') +
+    '<button class="principal" id="eNova">+ Turma</button>' +
+    '<button class="secundario largo" id="eNome">Mudar nome ou apagar</button>' +
+    '<button class="apagar" id="eFechar">Fechar</button>');
+  for (const b of $('eTurmas').children) b.onclick = () => editarTurma(turmas.find((t) => t.id === b.dataset.arg), id);
+  if ($('eMais')) $('eMais').onclick = () => abrirEscola(id, !verTudo);
+  $('eNova').onclick = () => editarTurma(null, id);
+  $('eNome').onclick = () => nomearEscola(x);
+  $('eFechar').onclick = fecharFolha;
+}
+function nomearEscola(x) {
+  abrirFolha('<h2>' + (x ? 'Escola' : 'Nova escola') + '</h2>' +
+    '<label class="rotulo" for="eCampo">Nome</label><input id="eCampo" class="campo" maxlength="60" placeholder="Nome da escola" value="' + esc(x ? x.nome : '') + '">' +
+    '<p class="erro" id="eErro"></p><div class="acoes"><button class="secundario" id="eCancelar">Cancelar</button><button class="principal" id="eSalvar">Salvar</button></div>' +
+    (x ? '<button class="principal perigo" id="eApagar">Apagar escola</button>' : ''));
+  $('eCancelar').onclick = () => (x ? abrirEscola(x.id) : fecharFolha());
+  $('eSalvar').onclick = () => {
+    const nome = $('eCampo').value.trim();
+    if (!nome) { $('eErro').textContent = 'Falta o nome.'; return; }
+    if (estado.renda.escolas.some((y) => y !== x && y.nome.toLowerCase() === nome.toLowerCase())) { $('eErro').textContent = 'Já existe uma escola com esse nome.'; return; }
+    const alvo = x || { id: novoId() };
+    alvo.nome = nome;
+    if (!x) estado.renda.escolas.push(alvo);
+    salvar(); desenhar(); abrirEscola(alvo.id); toast('Escola salva');
+  };
+  // apagar a escola não apaga as turmas: elas continuam na conta, sem escola
+  if (x) $('eApagar').onclick = async () => {
+    const n = turmasDa(x.id).length;
+    if (!(await confirmar('Apagar a escola "' + x.nome + '"?' + (n ? ' As turmas continuam na conta, como aulas sem escola.' : '')))) return;
+    for (const t of turmasDa(x.id)) delete t.escola;
+    estado.renda.escolas = estado.renda.escolas.filter((y) => y.id !== x.id);
+    salvar(); fecharFolha(); desenhar(); toast('Escola apagada');
+  };
+}
+
+/* Uma aula ou turma: nome, valor por aula e em que dias da semana.
+   daEscola = id da escola de onde vim; ao terminar, volta para ela */
+function editarTurma(t, daEscola) {
+  const nova = !t, voltar = () => (daEscola ? abrirEscola(daEscola) : fecharFolha());
+  const oQue = daEscola ? 'turma' : 'aula', escolas = estado.renda.escolas;
+  let escola = nova ? daEscola : t.escola;
   const base = nova ? null : emVigor(t, chaveVista());
   const dias = nova ? {} : Object.assign({}, base.dias); // só vale depois de Salvar
-  const correcao = !nova && t.criada >= chaveVista(); // criada neste mês: ainda é acerto, não mudança
+  const correcao = !nova && (t.desde || t.criada) >= chaveVista(); // criada neste mês: ainda é acerto, não mudança
   abrirFolha(
-    '<h2>' + (nova ? 'Nova aula' : 'Aula') + '</h2>' +
-    '<label class="rotulo" for="tNome">Nome</label><input id="tNome" class="campo" placeholder="Nome da aula" value="' + esc(nova ? '' : t.nome) + '">' +
+    '<h2>' + (nova ? 'Nova ' + oQue : oQue[0].toUpperCase() + oQue.slice(1)) + '</h2>' +
+    '<label class="rotulo" for="tNome">Nome</label><input id="tNome" class="campo" placeholder="Nome da ' + oQue + '" value="' + esc(nova ? '' : t.nome) + '">' +
     '<label class="rotulo" for="tValor">Valor por aula</label><input id="tValor" class="campo" inputmode="decimal" placeholder="0,00" value="' + (nova ? '' : valorParaCampo(base.valor)) + '">' +
     '<p class="rotulo">Em que dias?</p><div class="dias-semana" id="tDias"></div><div id="tQtd"></div>' +
-    (nova || correcao ? '' : '<p class="nota">' + valeDesde(t) + '</p>') + '<p class="erro" id="tErro"></p>' +
+    (!nova && escolas.length ? '<p class="rotulo">Escola</p><div class="chips grade2" id="tEscola"></div>' : '') +
+    (nova ? '<p class="nota">Conta de ' + mesAno(chaveVista()) + ' em diante. O dinheiro entra no mês seguinte.</p>' : correcao ? '' : '<p class="nota">' + valeDesde(t) + '</p>') + '<p class="erro" id="tErro"></p>' +
     '<div class="acoes"><button class="secundario" id="tCancelar">Cancelar</button><button class="principal" id="tSalvar">Salvar</button></div>' +
-    (nova ? '' : '<button class="principal perigo" id="tApagar">Apagar aula</button>')
+    (nova ? '' : '<button class="principal perigo" id="tApagar">Apagar ' + oQue + '</button>')
   );
+  if ($('tEscola')) montarChips($('tEscola'), [...escolas, { id: undefined, nome: 'Sem escola' }], escola, (id) => (escola = id));
   const desenharDias = () => {
     $('tDias').innerHTML = ORDEM_SEMANA.map((d) => '<button type="button" class="chip' + (d in dias ? ' sel' : '') + '" data-dia="' + d + '">' + DIAS_CURTOS[d] + '</button>').join('');
     $('tQtd').innerHTML = ORDEM_SEMANA.filter((d) => d in dias).map((d) =>
@@ -2242,7 +2399,7 @@ function editarTurma(t) {
     }
   };
   desenharDias();
-  $('tCancelar').onclick = fecharFolha;
+  $('tCancelar').onclick = voltar;
   $('tSalvar').onclick = () => {
     const nome = $('tNome').value.trim();
     const valor = lerValor($('tValor').value);
@@ -2251,20 +2408,22 @@ function editarTurma(t) {
     const ruim = ORDEM_SEMANA.find((d) => d in dias && !(dias[d] >= 1 && dias[d] <= 24));
     if (ruim !== undefined) { $('tErro').textContent = 'Quantas aulas na ' + DIAS[ruim] + '? Coloque de 1 a 24.'; return; }
     if (!aulasPorSemana(dias)) { $('tErro').textContent = 'Escolha pelo menos um dia.'; return; }
-    if (nova) estado.renda.turmas.push({ id: novoId(), nome, valor, dias, criada: hoje().slice(0, 7) });
+    const alvo = nova ? { id: novoId(), nome, valor, dias, desde: chaveVista() } : t;
+    if (nova) estado.renda.turmas.push(alvo);
     else { t.nome = nome; mudarDesde(t, chaveVista(), { valor, dias }, ['valor', 'dias'], correcao); }
+    if (escola) alvo.escola = escola; else delete alvo.escola;
     salvar();
-    fecharFolha();
     desenhar();
-    toast('Aula salva');
+    voltar();
+    toast(daEscola ? 'Turma salva' : 'Aula salva');
   };
   if (!nova) $('tApagar').onclick = async () => {
-    if (!(await confirmar('Apagar a aula "' + t.nome + '"? Ela sai da conta de todos os meses.'))) return;
+    if (!(await confirmar('Apagar a ' + oQue + ' "' + t.nome + '"? Ela sai da conta de todos os meses.'))) return;
     estado.renda.turmas = estado.renda.turmas.filter((x) => x.id !== t.id);
     salvar();
-    fecharFolha();
     desenhar();
-    toast('Aula apagada');
+    voltar();
+    toast(daEscola ? 'Turma apagada' : 'Aula apagada');
   };
 }
 
@@ -2362,7 +2521,7 @@ function abrirAjustes() {
     '<p class="rotulo">Tema</p><div class="amostras" id="aTema"></div>' +
     '<p class="sub" style="margin-top:8px">Automático segue o celular: Aero no modo claro, Dark Aero no escuro.</p>' +
     '<label class="caixa-sel" style="margin:8px 0 14px"><input type="checkbox" id="aMov"' + (document.documentElement.dataset.movimento === 'nao' ? '' : ' checked') + '> <span>Fundo com movimento</span></label>' +
-    '<label class="caixa-sel" style="margin:0 0 14px"><input type="checkbox" id="aSom"' + (somLigado ? ' checked' : '') + '> <span>Sons nos toques</span></label>' +
+    '<label class="caixa-sel" style="margin:0 0 14px"><input type="checkbox" id="aSom"' + (somLigado ? ' checked' : '') + '> <span>Sons nos toques e na abertura</span></label>' +
     '<button class="secundario largo" id="aCartoes">Dias dos cartões</button>' +
     '<p class="rotulo">Backup</p>' +
     '<p class="sub">' + (estado.ultimoBackup ? 'Último backup: ' + dataBonita(estado.ultimoBackup) + '.' : 'Você ainda não fez nenhum backup.') +
@@ -2394,8 +2553,8 @@ const duvidas = () => ({
       'É uma compra que ainda não tem dono. Ela fica guardada, mas não entra no seu total até você dizer de quem é. O Resumo avisa quando tem alguma: um toque resolve.'],
     ['Coloco o valor inteiro ou o da parcela?',
       'O inteiro. O app divide sozinho.<br>Ex.: R$ 500,00 em 5 vezes vira 5x de R$ 100,00.'],
-    ['Por que a primeira parcela é diferente?',
-      'Porque nem toda divisão é exata. Os centavos que sobram vão na primeira, para a soma fechar certinho.<br>Ex.: R$ 100,00 em 3 vezes vira 33,34 + 33,33 + 33,33. A fatura do seu cartão pode arredondar um pouco diferente.'],
+    ['Como divido uma compra com alguém?',
+      'Em Mais detalhes, marque "Dividir com alguém". O app guarda duas compras: a sua parte e a da outra pessoa.<br>Ex.: R$ 200,00 vira R$ 100,00 seus e R$ 100,00 dela. Para mudar depois, mexa em cada uma.'],
     ['E se eu já paguei algumas parcelas?',
       'Coloque o valor inteiro e diga em qual parcela está.<br>Ex.: "3 de 10" conta da 3ª em diante. As que já passaram não entram.'],
   ],
@@ -2418,6 +2577,10 @@ const duvidas = () => ({
       'No gráfico e nos cartões, sim, porque estão na fatura. No "Sobra", não: ali conta só o que é seu.'],
     ['Por que o total do cartão é diferente da fatura?',
       'Aqui vale o dia da compra. Uma compra de 28/12 conta em dezembro, mesmo que a fatura seja paga em janeiro.'],
+    ['Onde vejo o ano inteiro?',
+      'No Resumo, em "Ver o ano". Aparece quanto entrou, gastou, guardou e sobrou em cada mês. Toque num mês para abrir. Meses antes de você usar o app não aparecem.'],
+    ['Como guardo a planilha no Google Drive?',
+      'No fim do Resumo, toque em "Planilha do mês" ou "Planilha do ano" e salve. Depois, no Drive, toque em + e em Fazer upload. O app não envia nada sozinho, e a planilha guardada lá não muda quando você mexe no app.'],
   ],
   fixas: [
     ['Qual a diferença entre fixa e variável?',
@@ -2452,9 +2615,11 @@ const duvidas = () => ({
     ['O INSS e o imposto de renda calculados estão certos?',
       'São uma boa estimativa para quem tem carteira assinada, com a tabela de ' + IMPOSTOS.ano + '. Vale o que está no holerite: se for diferente, escreva o valor de lá. As regras são iguais em todo o Brasil.<br>Ex.: bruto de R$ 3.000,00 dá R$ ' + valorParaCampo(calcularINSS(3000)) + ' de INSS e nada de imposto de renda.'],
     ['Como o app conta as aulas?',
-      'Ele conta no calendário os dias que você escolheu: se o mês tem 5 terças, são 5 aulas. O dinheiro entra no mês seguinte: as aulas de dezembro entram em janeiro. Feriados e aulas canceladas não são descontados.'],
+      'Cadastre a escola e, dentro dela, cada turma com seu valor e seus dias. O app conta no calendário: se o mês tem 5 terças, são 5 aulas. O dinheiro entra no mês seguinte: as aulas de dezembro entram em janeiro. Feriados e aulas canceladas não são descontados.'],
   ],
   compras: [
+    ['Por que a primeira parcela é diferente?',
+      'Porque nem toda divisão é exata. Os centavos que sobram vão na primeira, para a soma fechar certinho.<br>Ex.: R$ 100,00 em 3 vezes vira 33,34 + 33,33 + 33,33. A fatura do seu cartão pode arredondar um pouco diferente.'],
     ['Vale a data da compra ou a da fatura?',
       'A da compra. Uma compra de 28/12 aparece em dezembro, mesmo que você pague em janeiro.'],
     ['O que é "parcela automática"?',
@@ -2464,7 +2629,7 @@ const duvidas = () => ({
   ],
   dados: [
     ['Onde ficam meus dados?',
-      'Só no seu aparelho. Nada vai para a internet, e ninguém mais consegue ver.'],
+      'No seu aparelho. O app não envia nada sozinho. O backup e as planilhas são arquivos sem senha: cuide de onde você guarda.'],
     ['Como não perder tudo?',
       'Faça um backup de vez em quando em Ajustes e guarde o arquivo fora do celular. Limpar os dados do navegador ou trocar de aparelho apaga o que está no app.'],
     ['Como passo para outro celular?',
@@ -2492,24 +2657,26 @@ function abrirTodasDuvidas() {
 $('btnDuvidas').onclick = abrirDuvidasDaAba;
 
 /* ========= Backup ========= */
-function fazerBackup() {
-  estado.ultimoBackup = hoje();
-  salvar();
-  const blob = new Blob([JSON.stringify(estado, null, 1)], { type: 'application/json' });
+function baixar(blob, nome) { // o arquivo vai para a pasta Downloads
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'financas-backup-' + hoje() + '.json';
+  a.download = nome;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function fazerBackup() {
+  estado.ultimoBackup = hoje();
+  salvar();
+  baixar(new Blob([JSON.stringify(estado, null, 1)], { type: 'application/json' }), 'financas-backup-' + hoje() + '.json');
   avisoBackup();
   toast('Backup salvo em Downloads');
 }
 
 function avisoBackup() {
-  const temDados = estado.compras.length || estado.fixas.length || estado.contas.length;
+  const temDados = estado.compras.length || estado.fixas.length || estado.contas.length || estado.renda.salario || estado.renda.turmas.length;
   const dias = estado.ultimoBackup ? -diasAte(estado.ultimoBackup) : null;
   const mostrar = !!temDados && (dias === null || dias > 7);
   $('avisoBackup').hidden = !mostrar;
@@ -2645,7 +2812,8 @@ function fecharAbertura() {
   vestirTema(); // devolve a cor da barra do celular
 }
 if (document.documentElement.dataset.abertura) {
-  $('abertura').addEventListener('click', fecharAbertura, { once: true });
+  tocarSom('abertura-' + document.documentElement.dataset.visual);
+  $('abertura').addEventListener('click', () => { calarSom(); fecharAbertura(); }, { once: true });
   $('abertura').addEventListener('animationend', (e) => { if (e.target === $('abertura')) fecharAbertura(); });
 } else $('abertura').remove();
 
