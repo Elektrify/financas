@@ -1,6 +1,6 @@
 // Guarda os arquivos do app no celular para funcionar sem internet.
 // Ao mudar qualquer arquivo, aumente o número da versão abaixo.
-const CACHE = 'financas-v71';
+const CACHE = 'financas-v72';
 const ARQUIVOS = [
   './',
   './index.html',

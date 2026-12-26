@@ -95,7 +95,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; }
+html, body { margin: 0; touch-action: pan-y pinch-zoom; } /* para os lados quem cuida é o app: troca de aba */
 body {
   font-family: "Segoe UI", "Frutiger", "Myriad Pro", system-ui, -apple-system, Roboto, sans-serif;
   color: var(--texto);

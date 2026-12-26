@@ -2788,6 +2788,27 @@ $('folha').addEventListener('click', (e) => { if (e.target === $('folha')) fecha
 /* ========= Início ========= */
 for (const b of document.querySelectorAll('.abas button')) b.onclick = () => irPara(b.dataset.tela);
 
+/* Arrastar para os lados troca de aba (para a esquerda vai para a próxima; nas pontas não dá a volta).
+   Não vale com a folha aberta, em campo de digitar, nem começando na beirada, que é o "voltar" do Android. */
+let arrasto = null;
+document.addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  arrasto = e.touches.length === 1 && !$('folha').open && !e.target.closest('input, textarea, select') &&
+    t.clientX > 28 && t.clientX < innerWidth - 28 ? { x: t.clientX, y: t.clientY, quando: e.timeStamp } : null;
+}, { passive: true });
+document.addEventListener('touchcancel', () => { arrasto = null; });
+document.addEventListener('touchend', (e) => {
+  const a = arrasto, t = e.changedTouches[0];
+  arrasto = null;
+  if (!a || $('folha').open) return;
+  const dx = t.clientX - a.x, dy = t.clientY - a.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy) || e.timeStamp - a.quando > 700) return; // rolando a tela ou só encostando
+  const abas = Object.keys(TITULOS), nova = abas[abas.indexOf(telaAtual) + (dx < 0 ? 1 : -1)];
+  if (!nova) return;
+  irPara(nova);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $('tela-' + nova).animate([{ transform: 'translateX(' + (dx < 0 ? 40 : -40) + 'px)', opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+}, { passive: true });
 // virou o dia com o app aberto: atualiza "hoje", "amanhã"...
 let diaAberto = hoje();
 function virouODia() {
