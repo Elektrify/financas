@@ -15,6 +15,7 @@ const LIMITE = 5; // no máximo 5 itens por tela antes do "ver mais"
 const estadoPadrao = () => ({
   versao: 1,
   compras: [],      // {id, total (valor inteiro), valor (da parcela lançada), cartao, nome, quem, cat, parc, parcTot, data}
+  // assinatura: compra com assina: true, dia (da cobrança), fim (último mês cobrado, se cancelei) e passado (o que valia antes)
   contas: [],       // {id, nome, valor, data, pago}
   cartoes: {},      // {idCartao: {fecha, vence}}
   faturasValor: {}, // {idFatura: quanto já paguei}, para avisar se entrar compra depois
@@ -86,6 +87,12 @@ function conferirDados(e) {
     if (!ehData(c.data) || valor === null) return null;
     const r = { ...c, id: idBom(c.id), valor, cartao: idBom(c.cartao), nome: texto(c.nome), quem: texto(c.quem) || 'A confirmar', cat: nomeOuNada(c.cat), parcTot, parc: inteiro(c.parc, 1, parcTot, 1) };
     if (c.total != null) r.total = numero(c.total);
+    if (c.assina) {
+      const diaBom = (x) => inteiro(x, 1, 31, Number(c.data.slice(8)));
+      Object.assign(r, { assina: true, parc: 1, parcTot: 1, dia: diaBom(c.dia) });
+      if (c.fim != null && !ehMes(c.fim)) delete r.fim;
+      if (c.passado != null) r.passado = porMes(c.passado, (x) => (ehObj(x) ? { total: numero(x.total), valor: numero(x.valor), cartao: idBom(x.cartao), dia: diaBom(x.dia) } : null));
+    }
     return r;
   });
   e.contas = conferirLista(e.contas, (c) => (ehData(c.data) ? { ...c, id: idBom(c.id), nome: texto(c.nome), valor: numero(c.valor), pago: !!c.pago } : null));
@@ -101,6 +108,7 @@ function conferirDados(e) {
     const r = { ...f, id: idBom(f.id), nome: texto(f.nome), valor: numero(f.valor), dia: inteiro(f.dia, 1, 31, null), cat: nomeOuNada(f.cat) };
     if (!r.dia) return null;
     if (f.desde != null && !ehMes(f.desde)) return null;
+    if (f.ate != null && !ehMes(f.ate)) delete r.ate;
     if (f.valores != null) r.valores = porMes(f.valores, (v) => numero(v, null));
     if (f.passado != null) r.passado = porMes(f.passado, (x) => (ehObj(x) ? { ...x, valor: numero(x.valor) } : null));
     if (f.tipo !== 'divida') return r;
@@ -355,6 +363,7 @@ function todasCompras() {
 function gerarParcelas() {
   const out = [];
   for (const c of estado.compras) {
+    if (c.assina) { out.push(...cobrancas(c)); continue; }
     const resto = Math.max(0, (c.parcTot || 1) - (c.parc || 1));
     for (let k = 0; k <= resto; k++) {
       out.push(k === 0 ? Object.assign({}, c, { origem: c })
@@ -362,6 +371,48 @@ function gerarParcelas() {
     }
   }
   return out;
+}
+
+/* Assinatura: uma compra que se repete todo mês, do mês de `data` até `fim` (ou até o mês seguinte ao de hoje
+   ou ao da tela, o que for mais longe). Valor, cartão e dia podem mudar sem mexer nos meses antes (passado). */
+const CAMPOS_ASSINA = ['total', 'valor', 'cartao', 'dia'];
+function cobrancas(c) {
+  const out = [], ate = Math.min(c.fim ? mesNum(c.fim) : Infinity, Math.max(mesNum(hoje().slice(0, 7)), mesNum(chaveVista())) + 1);
+  for (let n = mesNum(c.data.slice(0, 7)); n <= ate; n++) {
+    const a = Math.floor(n / 12), m = n % 12, v = emVigor(c, chaveMes(a, m));
+    out.push({ ...c, total: v.total, valor: v.valor, cartao: v.cartao, data: iso(dataNoMes(a, m, v.dia)), origem: c });
+  }
+  return out;
+}
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const mesmoNome = (x, y) => { // "Streaming" e "Assinatura streaming" são a mesma
+  const [p, q] = [semAcento(x), semAcento(y)].sort((i, j) => i.length - j.length);
+  return p === q ? !!p : p.length > 3 && (' ' + q + ' ').includes(' ' + p + ' ');
+};
+// a mesma assinatura na aba Contas contaria duas vezes
+const contaRepetida = (c) => {
+  const n = Math.max(mesNum(c.data.slice(0, 7)), mesNum(hoje().slice(0, 7)));
+  return estado.fixas.find((f) => f.tipo !== 'divida' && mesmoNome(f.nome, c.nome) && ocorrenciaFixa(f, Math.floor(n / 12), n % 12));
+};
+function avisarRepetida(c) {
+  const f = contaRepetida(c);
+  if (!f) return;
+  const ini = mesNum(c.data.slice(0, 7)), ate = chaveMes(Math.floor((ini - 1) / 12), (ini - 1) % 12);
+  abrirFolha('<h2>Ela já está na aba Contas</h2><p class="confirma-texto">"' + esc(f.nome) + '" também está na aba Contas. Nos dois lugares, ela conta duas vezes.</p>' +
+    '<p class="nota">Se tirar, ela sai de Contas de ' + mesAno(c.data) + ' em diante. Os meses antes ficam como estavam.</p>' +
+    '<button class="principal" id="rTirar">Deixar só no Lançar</button><button class="apagar" id="rManter">Deixar nos dois</button>');
+  $('rManter').onclick = fecharFolha;
+  $('rTirar').onclick = () => {
+    const antes = estado.fixas, tinha = f.ate;
+    if (f.desde && f.desde > ate) estado.fixas = estado.fixas.filter((x) => x !== f); // não sobrou nenhum mês
+    else f.ate = ate;
+    salvar(); fecharFolha(); desenhar();
+    toast('Atualizado: conta uma vez só', () => {
+      estado.fixas = antes;
+      if (tinha) f.ate = tinha; else delete f.ate;
+      salvar(); desenhar();
+    });
+  };
 }
 
 function todasFaturas() {
@@ -536,6 +587,7 @@ const mesAno = (data) => MESES[Number(data.slice(5, 7)) - 1] + ' de ' + data.sli
 function ocorrenciaFixa(f, a, m) {
   if (f.tipo === 'divida') return parcelaDivida(f, a, m); // null fora do período
   if (f.desde && chaveMes(a, m) < f.desde) return null; // ainda não existia
+  if (f.ate && chaveMes(a, m) > f.ate) return null; // virou assinatura no Lançar
   const data = iso(dataNoMes(a, m, f.dia));
   return { tipo: 'fixa', id: 'fixa|' + f.id + '|' + data, fixaId: f.id, chave: chaveMes(a, m), nome: f.nome, data, ...valorNoMes(f, a, m) };
 }
@@ -728,6 +780,8 @@ function limparForm() {
   $('cParcTot').value = 2;
   $('cParcelado').checked = false;
   $('cParcCaixa').hidden = true;
+  $('cAssina').checked = false;
+  verAssina();
   $('cData').value = hoje();
   $('cErro').textContent = '';
   $('cMais').open = false;
@@ -797,9 +851,17 @@ function parcelaSoNoCartao() {
 // caixinha "Parcelado": só mostra os campos de parcela quando marcada
 $('cParcelado').addEventListener('change', () => {
   $('cParcCaixa').hidden = !$('cParcelado').checked;
-  if ($('cParcelado').checked) $('cParcTot').focus();
+  if ($('cParcelado').checked) { $('cAssina').checked = false; verAssina(); $('cParcTot').focus(); }
   contaParcelas();
 });
+// "Assinatura": repete todo mês, então não combina com parcelas
+function verAssina() {
+  const sim = $('cAssina').checked;
+  $('cAssinaNota').hidden = !sim;
+  $('cDataRotulo').textContent = sim ? 'Primeira cobrança' : 'Data da compra';
+  if (sim) { $('cParcelado').checked = false; $('cParcCaixa').hidden = true; }
+}
+$('cAssina').addEventListener('change', verAssina);
 // mostra a divisão enquanto eu digito (ex.: 6x de R$ 50,00)
 function contaParcelas() {
   $('cParcConta').textContent = textoParcelas(lerValor($('cValor').value), lerParcelas($('cParc'), $('cParcTot')).parcTot)
@@ -908,7 +970,7 @@ function editarOnde() {
   for (const b of cx.querySelectorAll('[data-rem]')) {
     b.onclick = async () => {
       const c = achar(b.dataset.rem);
-      const usado = estado.compras.some((x) => x.cartao === c.id);
+      const usado = estado.compras.some((x) => x.cartao === c.id || Object.values(x.passado || {}).some((v) => v.cartao === c.id));
       const ok = await confirmar(usado
         ? 'Tirar "' + c.nome + '" do Lançar? As compras e faturas dele continuam guardadas.'
         : 'Apagar "' + c.nome + '"?', usado ? 'Tirar' : 'Apagar');
@@ -997,6 +1059,8 @@ $('formCompra').addEventListener('submit', (e) => {
   if (!form.cartao) { $('cErro').textContent = 'Escolha onde foi a compra.'; return; }
   const pc = aceitaParcela(form.cartao) && $('cParcelado').checked ? lerParcelas($('cParc'), $('cParcTot')) : { parc: 1, parcTot: 1 };
   if (pc.parcTot > MAX_PARCELAS) { $('cErro').textContent = ERRO_PARCELAS; $('cParcTot').focus(); return; }
+  const assina = $('cAssina').checked, data = $('cData').value || hoje();
+  if (assina && !$('cNome').value.trim()) { $('cErro').textContent = 'Dê um nome para a assinatura.'; $('cNome').focus(); return; }
   let partes = [[form.quem || 'A confirmar', valor]];
   if ($('cDividir').checked) {
     const minha = lerValor($('cMinha').value);
@@ -1013,17 +1077,19 @@ $('formCompra').addEventListener('submit', (e) => {
     quem,
     cat: form.cat,
     ...pc,
-    data: $('cData').value || hoje(),
+    data,
+    ...(assina ? { assina: true, dia: Number(data.slice(8)) } : {}),
   }));
   estado.compras.push(...novas);
   estado.ultimoCartao = form.cartao;
   salvar();
   limparForm();
-  toast(novas.length > 1 ? 'Compra salva em duas partes' : 'Compra salva', () => {
+  toast((assina ? 'Assinatura salva' : 'Compra salva') + (novas.length > 1 ? ' em duas partes' : ''), () => {
     estado.compras = estado.compras.filter((c) => !novas.some((n) => n.id === c.id));
     salvar();
     desenhar();
   });
+  if (assina) avisarRepetida(novas[0]);
 });
 
 /* ========= Tela: Vence logo ========= */
@@ -1124,7 +1190,7 @@ function abrirConfirmar(buscar) {
   if (!lista.length) { fecharFolha(); toast('Tudo confirmado'); return; }
   abrirFolha('<h2>De quem são?</h2><p class="sub">Só as marcadas como "Eu" entram na sua conta.</p><div style="margin-top:12px">' +
     lista.slice(0, LIMITE).map((c, i) => '<div class="confirma"><div class="item"><div class="info"><div class="nome">' + esc(c.nome || 'Sem nome') + '</div><div class="sub">' +
-      esc(nomeCartao(c.cartao)) + ' · ' + dataBonita(c.data) + (c.parcTot > 1 ? ' · ' + c.parcTot + 'x' : '') + '</div></div><div class="val">' + brl(totalDaCompra(c)) + '</div></div>' +
+      esc(nomeCartao(c.cartao)) + ' · ' + dataBonita(c.data) + (c.assina ? ' · todo mês' : c.parcTot > 1 ? ' · ' + c.parcTot + 'x' : '') + '</div></div><div class="val">' + brl(totalDaCompra(c)) + '</div></div>' +
       '<div class="chips" data-quem="' + i + '"></div></div>').join('') + '</div>' +
     (lista.length > LIMITE ? '<p class="nota">Faltam mais ' + (lista.length - LIMITE) + '. Elas aparecem conforme você responde.</p>' : '') +
     '<button class="apagar" id="wFechar">Deixar para depois</button>');
@@ -1228,7 +1294,7 @@ function desenharCompras() {
     b.innerHTML =
       '<div class="info"><div class="nome">' + esc(c.nome || 'Sem nome') + '</div>' +
       '<div class="sub">' + esc(nomeCartao(c.cartao)) + ' · ' + esc(c.quem) + parc + ' · ' + dataBonita(c.data) +
-      (c.futura ? '<br>parcela automática' : '') + '</div></div>' +
+      (c.assina ? '<br>assinatura' : c.futura ? '<br>parcela automática' : '') + '</div></div>' +
       '<div class="val">' + brl(c.valor) + '</div>';
     b.onclick = () => abrirCompra(c.origem);
     caixa.appendChild(b);
@@ -1246,7 +1312,72 @@ $('mesAnt').onclick = () => { mesVisto = mudarMes(mesVisto, -1); verTudoCompras 
 $('mesProx').onclick = () => { mesVisto = mudarMes(mesVisto, 1); verTudoCompras = false; desenharCompras(); };
 function mudarMes({ a, m }, n) { const d = new Date(a, m + n, 1); return { a: d.getFullYear(), m: d.getMonth() }; }
 
+// assinatura: mudar valor, cartão ou dia vale do mês da tela em diante; o resto vale para todos os meses
+function abrirAssinatura(c) {
+  const v = emVigor(c, chaveVista()), edit = { cartao: v.cartao, quem: c.quem, cat: c.cat || null };
+  const inicio = c.data.slice(0, 7);
+  abrirFolha(
+    '<h2>Assinatura</h2><p class="sub">' + (c.fim ? 'Cancelada. A última cobrança foi em ' + mesAno(c.fim) + '. Se voltar a assinar, lance de novo.' : 'Entra sozinha todo mês, desde ' + mesAno(c.data) + '.') + '</p>' +
+    '<label class="rotulo" for="gValor">Valor por mês</label><input id="gValor" class="campo" inputmode="decimal" value="' + valorParaCampo(v.total) + '">' +
+    '<p class="rotulo">Onde?</p><div class="chips grade2" id="gOnde"></div>' +
+    '<label class="rotulo" for="gDia">Cobra todo dia</label><input id="gDia" class="campo curto" type="number" inputmode="numeric" min="1" max="31" value="' + v.dia + '">' +
+    '<p class="nota">' + valeDesde(c) + '</p>' +
+    '<label class="rotulo" for="gNome">Nome</label><input id="gNome" class="campo" value="' + esc(c.nome) + '">' +
+    '<p class="rotulo">De quem?</p><div class="chips grade2" id="gQuem"></div>' +
+    '<p class="rotulo">Categoria (opcional)</p><div class="chips grade-cat" id="gCat"></div>' +
+    '<p class="nota">Nome, de quem e categoria mudam em todos os meses.</p>' +
+    '<p class="erro" id="gErro"></p>' +
+    '<div class="acoes"><button class="secundario" id="gCancelar">Voltar</button><button class="principal" id="gSalvar">Salvar</button></div>' +
+    (c.fim ? '' : '<button class="secundario largo" id="gParar">Cancelei esta assinatura</button>') +
+    '<button class="principal perigo" id="gApagar">Apagar de todos os meses</button>'
+  );
+  montarChips($('gOnde'), todosCartoes().filter((x) => !x.arquivado || x.id === v.cartao), edit.cartao, (id) => (edit.cartao = id));
+  montarChips($('gQuem'), opcoesPessoas(), edit.quem, (id) => (edit.quem = id));
+  montarChipsCat($('gCat'), edit.cat, (id) => (edit.cat = id));
+  const pronto = (msg, desfazer) => { salvar(); fecharFolha(); desenhar(); toast(msg, desfazer); };
+  const tirar = () => { estado.compras = estado.compras.filter((x) => x.id !== c.id); };
+  $('gCancelar').onclick = fecharFolha;
+  $('gSalvar').onclick = () => {
+    const valor = lerValor($('gValor').value), dia = parseInt($('gDia').value, 10), nome = $('gNome').value.trim();
+    if (!(valor > 0)) { $('gErro').textContent = 'Falta o valor.'; return; }
+    if (!(dia >= 1 && dia <= 31)) { $('gErro').textContent = 'Escolha um dia de 1 a 31.'; return; }
+    if (!nome) { $('gErro').textContent = 'Falta o nome.'; return; }
+    mudarDesde(c, chaveVista(), { total: valor, valor, cartao: edit.cartao, dia }, CAMPOS_ASSINA, inicio >= chaveVista());
+    Object.assign(c, { nome, quem: edit.quem, cat: edit.cat });
+    pronto('Assinatura atualizada');
+  };
+  if (!c.fim) $('gParar').onclick = async () => {
+    // a última cobrança é a que já passou: a deste mês, se o dia já chegou, ou a do mês passado
+    const n = mesNum(hoje().slice(0, 7)), a = Math.floor(n / 12), m = n % 12;
+    const u = iso(dataNoMes(a, m, emVigor(c, chaveMes(a, m)).dia)) <= hoje() ? n : n - 1, fim = chaveMes(Math.floor(u / 12), u % 12);
+    const nunca = fim < inicio;
+    if (!(await confirmar(nunca ? '"' + c.nome + '" ainda não teve cobrança. Ela sai do app.'
+      : '"' + c.nome + '" para de aparecer depois de ' + mesAno(fim) + '. O que já foi cobrado continua guardado. Isto só muda o app: cancele também com a empresa.', 'Parar'))) return;
+    const antes = estado.compras;
+    if (nunca) tirar(); else c.fim = fim;
+    pronto('Assinatura encerrada no app', () => { estado.compras = antes; delete c.fim; salvar(); desenhar(); });
+  };
+  $('gApagar').onclick = async () => {
+    if (!(await confirmar('Apagar "' + c.nome + '" de todos os meses, até os que já passaram? Isso não pode ser desfeito.'))) return;
+    tirar();
+    pronto('Assinatura apagada');
+  };
+}
+// lista do mês, aberta pelo Resumo
+function abrirAssinaturas(tudo = false) {
+  const l = comprasDoMes(mesVisto).filter((c) => c.assina).sort((x, y) => (x.data < y.data ? -1 : 1));
+  abrirFolha('<h2>Assinaturas</h2><p class="sub">' + MESES[mesVisto.m] + ' ' + mesVisto.a + ' · toque para mudar ou cancelar</p><div style="margin-top:12px">' +
+    (tudo ? l : l.slice(0, LIMITE)).map((c, i) => '<button class="item clicavel" data-as="' + i + '"><div class="info"><div class="nome">' + esc(c.nome || 'Sem nome') + '</div><div class="sub">' +
+      esc(nomeCartao(c.cartao)) + ' · ' + esc(c.quem) + ' · ' + dataBonita(c.data) + '</div></div><div class="val">' + brl(c.valor) + '</div></button>').join('') + '</div>' +
+    (l.length > LIMITE ? '<button class="vermais" id="gTudo">' + (tudo ? 'Ver menos' : 'Ver mais (' + (l.length - LIMITE) + ')') + '</button>' : '') +
+    '<button class="apagar" id="gFechar">Fechar</button>');
+  for (const b of $('folhaConteudo').querySelectorAll('[data-as]')) b.onclick = () => abrirAssinatura(l[b.dataset.as].origem);
+  if ($('gTudo')) $('gTudo').onclick = () => abrirAssinaturas(!tudo);
+  $('gFechar').onclick = fecharFolha;
+}
+
 function abrirCompra(c) {
+  if (c.assina) { abrirAssinatura(c); return; }
   const edit = { cartao: c.cartao, quem: c.quem, cat: c.cat || null };
   abrirFolha(
     '<h2>Compra</h2>' +
@@ -1261,6 +1392,7 @@ function abrirCompra(c) {
     '<div id="eParcCaixa"><div class="linha">' +
     '<input id="eParc" class="campo curto" type="number" inputmode="numeric" min="1" value="' + c.parc + '"><span>de</span>' +
     '<input id="eParcTot" class="campo curto" type="number" inputmode="numeric" min="1" value="' + Math.max(2, c.parcTot || 1) + '"></div><p class="nota" id="eParcConta" style="margin-top:8px"></p></div></div>' +
+    '<label class="caixa-sel"><input type="checkbox" id="eAssina"> <span>Assinatura (todo mês)</span></label><p class="nota" id="eAssinaNota" hidden style="margin-top:8px">Entra sozinha todo mês a partir da data abaixo. Se já lançou os meses seguintes, apague esses.</p>' +
     '<label class="rotulo" for="eData">Data</label><input id="eData" class="campo" type="date" value="' + c.data + '">' +
     '<p class="erro" id="eErro"></p>' +
     '<div class="acoes"><button class="secundario" id="eCancelar">Cancelar</button><button class="principal" id="eSalvar">Salvar</button></div>' +
@@ -1277,7 +1409,8 @@ function abrirCompra(c) {
     $('eParcArea').hidden = !aceitaParcela(edit.cartao);
     $('eParcCaixa').hidden = !parcelada();
   }
-  $('eParcelado').onchange = verParcela;
+  $('eParcelado').onchange = () => { if ($('eParcelado').checked) { $('eAssina').checked = false; $('eAssinaNota').hidden = true; } verParcela(); };
+  $('eAssina').onchange = () => { $('eAssinaNota').hidden = !$('eAssina').checked; if ($('eAssina').checked) $('eParcelado').checked = false; verParcela(); };
   verParcela();
   $('eRepetir').onclick = () => { // mesma compra, hoje, do começo (com as mesmas parcelas)
     const total = totalDaCompra(c), tot = c.parcTot || 1;
@@ -1294,6 +1427,8 @@ function abrirCompra(c) {
     const valor = lerValor($('eValor').value);
     if (!(valor > 0)) { $('eErro').textContent = 'Falta o valor.'; return; }
     const pc = parcelada() ? lerParcelas($('eParc'), $('eParcTot')) : { parc: 1, parcTot: 1 };
+    const assina = $('eAssina').checked, data = $('eData').value || c.data;
+    if (assina && !$('eNome').value.trim()) { $('eErro').textContent = 'Dê um nome para a assinatura.'; return; }
     if (pc.parcTot > MAX_PARCELAS) { $('eErro').textContent = ERRO_PARCELAS; return; }
     Object.assign(c, {
       total: valor,
@@ -1303,12 +1438,14 @@ function abrirCompra(c) {
       cat: edit.cat,
       nome: $('eNome').value.trim(),
       ...pc,
-      data: $('eData').value || c.data,
+      data,
+      ...(assina ? { assina: true, dia: Number(data.slice(8)) } : {}),
     });
     salvar();
     fecharFolha();
     desenhar();
-    toast('Compra atualizada');
+    toast(assina ? 'Assinatura salva' : 'Compra atualizada');
+    if (assina) avisarRepetida(c);
   };
   $('eApagar').onclick = async () => {
     if (!(await confirmar('Apagar esta compra de ' + brl(totalDaCompra(c)) + (c.parcTot > 1 ? ', com todas as parcelas' : '') + '? Isso não pode ser desfeito.'))) return;
@@ -1444,7 +1581,7 @@ function desenharFixas() {
   let h = '<div class="destaque"><small>Contas em ' + MESES[m] + '</small><b>' + brl(t.total) + '</b>' +
     (t.n ? '<small>' + brl(t.pago) + ' pagos · falta ' + brl(t.total - t.pago) +
       (t.estimado ? '<br>com valores aproximados' : '') + '</small>' : '') + '</div>';
-  h += blocoContas('fixa', 'Contas fixas', 'Mesmo valor todo mês.<br>Ex.: aluguel, internet, assinaturas.', '+ Conta fixa') +
+  h += blocoContas('fixa', 'Contas fixas', 'Mesmo valor todo mês.<br>Ex.: aluguel, internet, academia.', '+ Conta fixa') +
     blocoContas('variavel', 'Contas variáveis', 'O valor muda todo mês.<br>Ex.: água, luz, gás.', '+ Conta variável') +
     blocoDividas();
   $('conteudoFixas').innerHTML = h;
@@ -1687,6 +1824,10 @@ function desenharResumo() {
   const tf = totaisFixas(a, m, (f) => !ehDivida(f));
   h += '<h3 class="bloco-titulo">Contas</h3>' +
     linhaResumo('irfixas', '', '', 'Fixas e variáveis', tf.n ? tf.pagas + ' de ' + tf.n + ' pagas' : 'nenhuma ainda', brl(tf.total));
+  // Assinaturas: já estão somadas nos cartões, aqui é só para ver quanto dão juntas
+  const assin = comprasDoMes(mesVisto).filter((c) => c.assina);
+  if (assin.length) h += '<h3 class="bloco-titulo">Assinaturas</h3>' + linhaResumo('assinaturas', '', '', plural(assin.length, 'assinatura', 'assinaturas'),
+    'sua parte ' + brl(assin.filter((c) => c.quem === 'Eu').reduce((t, c) => t + c.valor, 0)) + '<br>já contadas nas compras', brl(assin.reduce((t, c) => t + c.valor, 0)));
   // Dívidas abertas: a parcela do mês e quanto ainda falta no total
   const abertas = estado.fixas.filter((f) => ehDivida(f) && !f.folha).map(situacaoDivida).filter((x) => x.abertas.length);
   const daFolha = linhaNaFolha(a, m);
@@ -1730,6 +1871,7 @@ $('conteudoResumo').addEventListener('click', (e) => {
   if (!b) return;
   const { acao, arg } = b.dataset;
   if (acao === 'irfixas') irPara('fixas');
+  if (acao === 'assinaturas') abrirAssinaturas();
   if (acao === 'irdescontos') irDescontos();
   if (acao === 'planilha') abrirPlanilha(false); // planilha.js
   if (acao === 'planilhaano') abrirPlanilha(true);
@@ -1747,7 +1889,7 @@ function editarFixa(f, r = {}) {
   const chave = chaveMes(mesVisto.a, mesVisto.m);
   const de = (k, padrao) => (r[k] !== undefined ? r[k] : padrao);
   let tipo = de('tipo', (f && f.tipo) || 'fixa');
-  let cat = de('cat', (f && f.cat) || null);
+  let cat = de('cat', (f && f.cat) || null), avisou = false;
   const valorAtual = () => {
     if (!f) return '';
     const v = valorNoMes(f, mesVisto.a, mesVisto.m);
@@ -1766,7 +1908,7 @@ function editarFixa(f, r = {}) {
   );
   const textos = () => {
     const v = tipo === 'variavel';
-    $('xDica').textContent = v ? 'O valor muda todo mês. Ex.: água, luz.' : 'Mesmo valor todo mês. Ex.: aluguel, assinatura.';
+    $('xDica').textContent = v ? 'O valor muda todo mês. Ex.: água, luz.' : 'Mesmo valor todo mês. Ex.: aluguel, internet.';
     if (f) $('xVale').textContent = v ? '' : valeDesde(f);
     $('xRotValor').textContent = v ? 'Valor de ' + MESES[mesVisto.m] + ' (se já souber)' : 'Valor (opcional)';
   };
@@ -1796,6 +1938,8 @@ function editarFixa(f, r = {}) {
     const valor = lido > 0 ? lido : 0;
     if (!nome) { $('xErro').textContent = 'Falta o nome.'; return; }
     if (!(dia >= 1 && dia <= 31)) { $('xErro').textContent = 'Escolha um dia de 1 a 31.'; return; }
+    const jaTem = nova && !avisou && estado.compras.find((x) => x.assina && !(x.fim && x.fim < chave) && mesmoNome(x.nome, nome));
+    if (jaTem) { avisou = true; $('xErro').textContent = '"' + jaTem.nome + '" já é assinatura no Lançar. Aqui também, conta duas vezes. Para salvar mesmo assim, toque de novo.'; return; }
     const h = new Date();
     const c = nova ? { id: novoId(), valor: 0, desde: chave } : f; // começa no mês que está na tela
     const trocou = !nova && (f.tipo || 'fixa') !== tipo;
@@ -2586,11 +2730,11 @@ const duvidas = () => ({
   ],
   fixas: [
     ['Qual a diferença entre fixa e variável?',
-      'Fixa tem o mesmo valor todo mês, como aluguel e assinaturas. Variável muda, como água e luz. As duas voltam sozinhas todo mês. Se a fixa mudar de preço, o novo valor vale do mês que está na tela em diante.'],
+      'Fixa tem o mesmo valor todo mês, como aluguel e internet. Variável muda, como água e luz. As duas voltam sozinhas todo mês. Se a fixa mudar de preço, o novo valor vale do mês que está na tela em diante.'],
     ['O que é "cerca de"?',
       'A conta variável deste mês ainda não tem valor, então o app usa o do mês anterior para ter uma ideia. Toque na conta para colocar o certo, ou ele pergunta quando você tocar em "Paguei".'],
     ['Assinatura no cartão: coloco aqui ou no Lançar?',
-      'Só em um dos dois, para não contar duas vezes. Se quiser ver na fatura do cartão, coloque no Lançar.'],
+      'No Lançar: em Mais detalhes, marque "Assinatura (todo mês)". Ela entra sozinha no cartão. Coloque em um lugar só, para não contar duas vezes. Se o nome for parecido, o app avisa.'],
     ['E uma conta que não se repete?',
       'Coloque em Vence logo, no botão "+ Conta".'],
     ['E se cair no fim de semana ou feriado?',
@@ -2626,6 +2770,8 @@ const duvidas = () => ({
       'A da compra. Uma compra de 28/12 aparece em dezembro, mesmo que você pague em janeiro.'],
     ['O que é "parcela automática"?',
       'É a continuação de uma compra parcelada. O app cria sozinho nos meses seguintes. Mudar ou apagar uma delas muda a compra inteira.'],
+    ['Como mudo ou cancelo uma assinatura?',
+      'Toque nela aqui ou no Resumo, em Assinaturas. O preço novo vale do mês que está na tela em diante. Em "Cancelei esta assinatura", ela para de aparecer e o que já foi cobrado fica guardado.'],
     ['Por que "Meu total" é menor que a soma da lista?',
       'Porque ele soma só as compras marcadas como "Eu". A lista mostra as de todo mundo.'],
   ],
